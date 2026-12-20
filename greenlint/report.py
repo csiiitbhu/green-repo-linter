@@ -12,15 +12,14 @@ BAR_WIDTH = 20
 
 
 def category_points(results):
-    """Fallback: work out {category: (kept, possible)} from the results."""
+    """Fallback, same shape as scoring.py: {category: {"kept": n, "applied": n}}."""
     totals = {}
     for rule, findings in results:
-        kept, possible = totals.get(rule.category, (0, 0))
+        entry = totals.setdefault(rule.category, {"kept": 0, "applied": 0})
         points = POINTS.get(rule.severity, 0)
-        possible += points
+        entry["applied"] += points
         if not findings:
-            kept += points
-        totals[rule.category] = (kept, possible)
+            entry["kept"] += points
     return totals
 
 
@@ -32,7 +31,8 @@ def _print_categories(console, categories):
     console.print(Text("By category", style="bold"))
     extras = [c for c in categories if c not in CATEGORY_ORDER]
     for name in CATEGORY_ORDER + extras:
-        kept, possible = categories.get(name, (0, 0))
+        info = categories.get(name, {"kept": 0, "applied": 0})
+        kept, possible = info["kept"], info["applied"]        
         line = Text(f"  {name:<8}")
         if possible == 0:
             line.append("skipped (no rules applied)", style="dim")
