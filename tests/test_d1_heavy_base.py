@@ -32,13 +32,39 @@ def test_passes_slim_and_alpine_images(tmp_path):
     assert HeavyBaseImage().check(make_dockerfile(tmp_path, content)) == []
 
 
-def test_skips_scratch_distroless_and_busybox(tmp_path):
-    content = (
-        "FROM scratch\n"
-        "FROM gcr.io/distroless/python3\n"
-        "FROM busybox:latest\n"
+def test_multistage_heavy_builder_light_final_is_clean(tmp_path):
+    go_distroless = (
+        "FROM golang:1.22 AS build\n"
+        "RUN go build -o app\n"
+        "FROM gcr.io/distroless/static\n"
+        "COPY --from=build /app /app\n"
     )
-    assert HeavyBaseImage().check(make_dockerfile(tmp_path, content)) == []
+    assert HeavyBaseImage().check(make_dockerfile(tmp_path, go_distroless)) == []
+
+    node_alpine = (
+        "FROM node:20 AS build\n"
+        "RUN npm run build\n"
+        "FROM nginx:alpine\n"
+        "COPY --from=build /app/dist /usr/share/nginx/html\n"
+    )
+    assert HeavyBaseImage().check(make_dockerfile(tmp_path, node_alpine)) == []
+
+
+def test_multistage_light_builder_heavy_final_is_flagged(tmp_path):
+    content = (
+        "FROM node:20-alpine AS build\n"
+        "RUN npm run build\n"
+        "FROM ubuntu:24.04\n"
+        "COPY --from=build /app/dist /app\n"
+    )
+    findings = HeavyBaseImage().check(make_dockerfile(tmp_path, content))
+    assert len(findings) == 1
+    assert findings[0].line == 3
+
+
+def test_skips_scratch_distroless_and_busybox(tmp_path):
+    for image in ("scratch", "gcr.io/distroless/python3", "busybox:latest"):
+        assert HeavyBaseImage().check(make_dockerfile(tmp_path, f"FROM {image}\n")) == []
 
 
 def test_ignores_comments_and_variables(tmp_path):

@@ -34,47 +34,55 @@ class HeavyBaseImage(Rule):
             rel = dockerfile.relative_to(repo).as_posix()
             lines = dockerfile.read_text(encoding="utf-8", errors="ignore").splitlines()
 
+            # Only the last FROM stage ships in the final image
+            last_from = None
             for line_num, raw_line in enumerate(lines, start=1):
                 line = raw_line.strip()
                 if not line or line.startswith("#"):
                     continue
 
                 parts = line.split()
-                if parts[0].upper() != "FROM":
-                    continue
+                if parts[0].upper() == "FROM":
+                    last_from = (line_num, line)
 
-                # Grab the image name, skipping flags like --platform=linux/amd64
-                image = None
-                for part in parts[1:]:
-                    if not part.startswith("--"):
-                        image = part
-                        break
+            if last_from is None:
+                continue
 
-                # Skip variables like $BASE_IMAGE (when unsure, do not flag)
-                if not image or "$" in image:
-                    continue
+            line_num, line = last_from
+            parts = line.split()
 
-                image_lower = image.lower()
+            # Grab the image name, skipping flags like --platform=linux/amd64
+            image = None
+            for part in parts[1:]:
+                if not part.startswith("--"):
+                    image = part
+                    break
 
-                # Always skip ultra-small images
-                if any(skip in image_lower for skip in self.SKIP_IMAGES):
-                    continue
+            # Skip variables like $BASE_IMAGE (when unsure, do not flag)
+            if not image or "$" in image:
+                continue
 
-                # Remove @sha256:... digest if present, then split name and tag
-                image_no_digest = image_lower.split("@")[0]
-                if ":" in image_no_digest:
-                    name_part, tag_part = image_no_digest.split(":", 1)
-                else:
-                    name_part, tag_part = image_no_digest, ""
+            image_lower = image.lower()
 
-                # Already lightweight -> skip
-                if "slim" in tag_part or "alpine" in tag_part:
-                    continue
+            # Always skip ultra-small images
+            if any(skip in image_lower for skip in self.SKIP_IMAGES):
+                continue
 
-                # Handle registry prefixes like docker.io/library/python
-                base_name = name_part.split("/")[-1]
+            # Remove @sha256:... digest if present, then split name and tag
+            image_no_digest = image_lower.split("@")[0]
+            if ":" in image_no_digest:
+                name_part, tag_part = image_no_digest.split(":", 1)
+            else:
+                name_part, tag_part = image_no_digest, ""
 
-                if base_name in self.HEAVY_IMAGES:
-                    findings.append(Finding(rel, line_num, line))
+            # Already lightweight -> skip
+            if "slim" in tag_part or "alpine" in tag_part:
+                continue
+
+            # Handle registry prefixes like docker.io/library/python
+            base_name = name_part.split("/")[-1]
+
+            if base_name in self.HEAVY_IMAGES:
+                findings.append(Finding(rel, line_num, line))
 
         return findings
